@@ -1,9 +1,17 @@
-import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import {
+  extractPrice,
+  extractRows,
+  fetchText,
+  normalize,
+  readPrevious,
+  stripTags,
+  toValidPrice,
+  windowAroundAll,
+  writePrice
+} from "./lib/fuel-fetcher.mjs";
 
 const OUTPUT_FILE = new URL("../fuel-price.json", import.meta.url);
-const PRICE_MIN = 5;
-const PRICE_MAX = 12;
 
 const defaultSources = [
   {
@@ -39,7 +47,18 @@ const envSource = process.env.FUEL_PRICE_SOURCE_URL
 const sources = [...envSource, ...defaultSources];
 
 async function main() {
-  const previous = await readPrevious();
+  const previous = await readPrevious(OUTPUT_FILE, {
+    city: "深圳",
+    province: "广东",
+    fuel: "95号汽油",
+    price: 8.3,
+    currency: "CNY",
+    unit: "L",
+    source: "手动初始值",
+    sourceUrl: "",
+    status: "manual",
+    note: "尚无可用抓取结果。"
+  });
   const errors = [];
 
   for (const source of sources) {
@@ -48,7 +67,7 @@ async function main() {
       const result = parsePrice(html);
       if (result) {
         const now = new Date().toISOString();
-        await writePrice({
+        await writePrice(OUTPUT_FILE, {
           city: "深圳",
           province: "广东",
           fuel: "95号汽油",
@@ -76,69 +95,13 @@ async function main() {
 
   // 保留上次价格和 updatedAt（价格最后确认时间），只更新尝试时间和状态，
   // 前端依赖真实的 updatedAt 判断数据是否过期。
-  await writePrice({
+  await writePrice(OUTPUT_FILE, {
     ...previous,
     lastAttemptAt: new Date().toISOString(),
     status: "stale",
     note: `自动抓取失败，保留上次价格。失败信息：${errors.join("；")}`
   });
   console.error(errors.join("\n"));
-}
-
-async function readPrevious() {
-  try {
-    const raw = await readFile(OUTPUT_FILE, "utf8");
-    return JSON.parse(raw);
-  } catch {
-    return {
-      city: "深圳",
-      province: "广东",
-      fuel: "95号汽油",
-      price: 8.3,
-      currency: "CNY",
-      unit: "L",
-      source: "手动初始值",
-      sourceUrl: "",
-      status: "manual",
-      note: "尚无可用抓取结果。"
-    };
-  }
-}
-
-async function writePrice(data) {
-  await writeFile(OUTPUT_FILE, `${JSON.stringify(data, null, 2)}\n`, "utf8");
-}
-
-async function fetchText(url) {
-  const response = await fetch(url, {
-    headers: {
-      "user-agent": "Mozilla/5.0 (compatible; FuelOffersBot/1.0; +https://github.com/)",
-      "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-    },
-    signal: AbortSignal.timeout(15_000)
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-
-  const buffer = await response.arrayBuffer();
-  const contentType = response.headers.get("content-type") || "";
-  const charset = contentType.match(/charset=([^;\s]+)/i)?.[1];
-  return decodeBuffer(buffer, charset);
-}
-
-function decodeBuffer(buffer, charset) {
-  const candidates = [charset, "utf-8", "gb18030"].filter(Boolean);
-  for (const encoding of candidates) {
-    try {
-      const text = new TextDecoder(encoding).decode(buffer);
-      if (!text.includes("�")) return text;
-    } catch {
-      // 继续尝试下一个编码。
-    }
-  }
-  return new TextDecoder("utf-8").decode(buffer);
 }
 
 export function parsePrice(html) {
@@ -175,11 +138,31 @@ function parseXiaoxiongPrice(text) {
   if (!/小熊油耗|深圳市油价/.test(text)) return null;
 
   const matchedDate = text.match(/深圳市油价\s+(\d{4}年\d{1,2}月\d{1,2}日)/);
-  const matchedPrice = text.match(/95\s*#\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/i);
-  if (!matchedPrice) return null;
+  const pairPatterns = [
+    /(?<![\d.])95\s*#\s*(?:汽油)?\s*最高价[：:]\s*(\d+(?:\.\d+)?)[，,\s]+(?:车友实测)?优惠价[：:]\s*(\d+(?:\.\d+)?)/i,
+    /(?<![\d.])95\s*#\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/i
+  ];
 
-  const officialPrice = toValidPrice(matchedPrice[1]);
-  const observedPrice = toValidPrice(matchedPrice[2]);
+  let officialPrice = null;
+  let observedPrice = null;
+
+  for (const pattern of pairPatterns) {
+    const matched = text.match(pattern);
+    if (!matched) continue;
+    const primary = toValidPrice(matched[1]);
+    if (!primary) continue;
+    const secondary = toValidPrice(matched[2]);
+    officialPrice = primary;
+    // 优惠价不应高于挂牌最高价，避免把相邻列（如 98#）误认成实测优惠价。
+    observedPrice = secondary && secondary <= primary ? secondary : null;
+    break;
+  }
+
+  if (!officialPrice) {
+    const single = text.match(/(?<![\d.])95\s*#\s*(?:汽油)?(?:最高价)?[：:\s]*(\d+(?:\.\d+)?)/i);
+    officialPrice = single ? toValidPrice(single[1]) : null;
+  }
+
   if (!officialPrice) return null;
 
   const noteParts = [
@@ -243,7 +226,7 @@ function parseFlatText(text) {
     /深圳\s*95\s*#\s*汽油\s*(\d+(?:\.\d+)?)/i,
     /深圳\s*95\s*号汽油(?:为|价格为|最新价格为)?\s*(\d+(?:\.\d+)?)/i,
     /95\s*号汽油(?:为|价格为|最新价格为)?\s*(\d+(?:\.\d+)?)\s*元/i,
-    /95\s*#\s*汽油\s*(\d+(?:\.\d+)?)/i
+    /(?<![\d.])95\s*#\s*汽油\s*(\d+(?:\.\d+)?)/i
   ];
 
   for (const pattern of directPatterns) {
@@ -252,73 +235,26 @@ function parseFlatText(text) {
     if (value) return { price: value, note: "按页面中的深圳 95 号汽油明确价格解析。" };
   }
 
-  const cityWindow = windowAround(text, /深圳/);
-  if (cityWindow) {
-    const labeled = cityWindow.match(/95\s*(?:号|#)?\s*(?:汽油)?[^\d]{0,16}(\d+(?:\.\d+)?)/i);
+  for (const cityWindow of windowAroundAll(text, /深圳/)) {
+    const labeled = cityWindow.match(/(?<![\d.])95\s*(?:号|#)?\s*(?:汽油)?[^\d]{0,16}(\d+(?:\.\d+)?)/i);
     if (labeled) {
       const value = toValidPrice(labeled[1]);
       if (value) return { price: value, note: "按深圳附近的 95 号汽油文本解析。" };
     }
   }
 
-  const fuelWindow = windowAround(text, /95\s*(?:号|#)?\s*(?:汽油)?/i);
-  if (fuelWindow && hasShenzhen(fuelWindow)) {
-    const prices = [...fuelWindow.matchAll(/\d+(?:\.\d+)?/g)]
-      .map((match) => toValidPrice(match[0]))
-      .filter(Boolean);
-    if (prices.length) {
-      return { price: prices[0], note: "按页面中同时包含深圳和 95 号汽油的文本片段解析。" };
+  for (const fuelWindow of windowAroundAll(text, /(?<![\d.])95\s*(?:号|#)?\s*(?:汽油)?/i)) {
+    if (hasShenzhen(fuelWindow)) {
+      const prices = [...fuelWindow.matchAll(/\d+(?:\.\d+)?/g)]
+        .map((match) => toValidPrice(match[0]))
+        .filter(Boolean);
+      if (prices.length) {
+        return { price: prices[0], note: "按页面中同时包含深圳和 95 号汽油的文本片段解析。" };
+      }
     }
   }
 
   return null;
-}
-
-function extractRows(html) {
-  return [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
-    .map((rowMatch) => {
-      return [...rowMatch[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
-        .map((cellMatch) => normalize(stripTags(cellMatch[1])))
-        .filter(Boolean);
-    })
-    .filter((cells) => cells.length);
-}
-
-function stripTags(value) {
-  return value
-    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ");
-}
-
-function normalize(value) {
-  return decodeEntities(value)
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function decodeEntities(value) {
-  return value
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([a-f0-9]+);/gi, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)));
-}
-
-function extractPrice(value) {
-  const prices = [...value.matchAll(/\d+(?:\.\d+)?/g)]
-    .map((match) => toValidPrice(match[0]))
-    .filter(Boolean);
-  return prices[0] || null;
-}
-
-function toValidPrice(value) {
-  const number = Number.parseFloat(value);
-  if (!Number.isFinite(number)) return null;
-  if (number < PRICE_MIN || number > PRICE_MAX) return null;
-  return Number(number.toFixed(2));
 }
 
 function hasShenzhen(value) {
@@ -328,14 +264,6 @@ function hasShenzhen(value) {
 function hasFuel95(value) {
   // 负向断言避免把 7.95、1995 之类的数字误判成 95 号汽油标签。
   return /(?<![\d.])95\s*(?:号|#|汽油)/i.test(value);
-}
-
-function windowAround(text, pattern) {
-  const match = text.match(pattern);
-  if (!match || match.index === undefined) return "";
-  const start = Math.max(0, match.index - 220);
-  const end = Math.min(text.length, match.index + 420);
-  return text.slice(start, end);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -2,8 +2,9 @@ name: Update fuel price
 
 on:
   schedule:
-    - cron: "30 22 * * *"
-    - cron: "30 4 * * *"
+    # 避开整点/半点调度高峰（约北京时间 06:17 与 12:23）
+    - cron: "17 22 * * *"
+    - cron: "23 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -40,3 +41,20 @@ jobs:
         with:
           commit_message: "Update fuel prices"
           file_pattern: fuel-price.json rental-fuel-price.json
+
+      - name: Fail if any price became stale
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const files = ["fuel-price.json", "rental-fuel-price.json"];
+            const stale = files
+              .map((file) => ({ file, data: JSON.parse(fs.readFileSync(file, "utf8")) }))
+              .filter(({ data }) => data.status === "stale");
+            if (stale.length) {
+              for (const { file, data } of stale) {
+                console.error(`${file} 抓取失败（status=stale）: ${data.note}`);
+              }
+              process.exit(1);
+            }
+          '

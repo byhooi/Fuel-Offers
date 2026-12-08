@@ -234,20 +234,25 @@
       justify-items: end;
       gap: 6px;
       color: var(--muted);
-      font-size: 11px;
-      line-height: 1.4;
+      font-size: 12px;
+      line-height: 1.45;
       text-align: right;
+    }
+
+    .price-meta .stale-text {
+      color: var(--red);
+      font-weight: 700;
     }
 
     .source-link { color: var(--green); }
 
     .discount-button {
-      padding: 5px 9px;
+      padding: 6px 10px;
       border: 1px solid rgba(23, 104, 77, .38);
       background: transparent;
       color: var(--green);
       cursor: pointer;
-      font-size: 11px;
+      font-size: 12px;
     }
 
     .section-title {
@@ -259,7 +264,7 @@
     }
 
     .section-title h2 { margin: 0; font-size: 20px; }
-    .section-title span { color: var(--muted); font-size: 11px; }
+    .section-title span { color: var(--muted); font-size: 12px; }
 
     .field-grid {
       display: grid;
@@ -270,7 +275,7 @@
     .formula-note {
       margin: 12px 0 0;
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.6;
     }
 
@@ -304,7 +309,7 @@
       display: block;
       margin-top: 9px;
       color: var(--muted);
-      font-size: 11px;
+      font-size: 12px;
       line-height: 1.45;
     }
 
@@ -312,13 +317,13 @@
       min-height: 22px;
       margin: 13px 0 0;
       color: var(--muted);
-      font-size: 11px;
+      font-size: 13px;
       line-height: 1.6;
     }
 
     .message.warning { color: var(--red); }
 
-    .actions { display: flex; gap: 10px; margin-top: 16px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
     .button {
       min-height: 43px;
@@ -331,9 +336,11 @@
       transition: transform .16s, background .16s;
     }
 
-    .button:hover { transform: translateY(-1px); background: var(--green); }
+    .button:hover:not(:disabled) { transform: translateY(-1px); background: var(--green); }
+    .button:disabled { opacity: .48; cursor: not-allowed; }
     .button.secondary { background: transparent; color: var(--green-deep); }
-    .button.secondary:hover { background: rgba(23, 104, 77, .07); }
+    .button.secondary:hover:not(:disabled) { background: rgba(23, 104, 77, .07); }
+    .button.danger-confirm { border-color: var(--red); color: var(--red); background: rgba(179, 72, 53, .08); }
 
     .button:focus-visible, .discount-button:focus-visible, .back-link:focus-visible {
       outline: 3px solid rgba(240, 182, 58, .7);
@@ -343,7 +350,7 @@
     .data-note {
       margin: 14px 0 0;
       color: var(--muted);
-      font-size: 10px;
+      font-size: 12px;
       line-height: 1.6;
     }
 
@@ -367,6 +374,7 @@
       .result > div { padding: 17px 14px; }
       .result strong { font-size: 25px; }
       .actions { display: grid; grid-template-columns: 1fr 1fr; }
+      .actions #copyResult { grid-column: 1 / -1; }
       .back-link { font-size: 12px; }
     }
 
@@ -398,7 +406,7 @@
           <div class="field">
             <label for="fuelPrice">加油站实际枪价（92 号）</label>
             <div class="input-box">
-              <input id="fuelPrice" type="number" min="0.01" max="50" step="0.01" inputmode="decimal" value="7.13">
+              <input id="fuelPrice" type="number" min="0.01" max="50" step="0.01" inputmode="decimal" value="7.96">
               <span class="unit">元/升</span>
             </div>
           </div>
@@ -452,7 +460,8 @@
         <p class="message" id="message">跟加油员按金额加即可，加完在 App 里确认油量不低于取车时读数。</p>
         <div class="actions">
           <button class="button" id="copyResult" type="button">复制结果</button>
-          <button class="button secondary" id="resetButton" type="button">恢复默认</button>
+          <button class="button secondary" id="resetPriceButton" type="button">重置为挂牌价</button>
+          <button class="button secondary" id="resetAllButton" type="button">清空全部记录</button>
         </div>
         <p class="data-note">剩余油量读数来自租车 App 的油量传感器，直接相减即为精确缺口。附近油站多为枪价直降，填入优惠后的实际单价即可；建议金额已向上取整留出余量，燃油验收以租车合同为准。</p>
       </section>
@@ -468,12 +477,15 @@
     const defaults = {
       pickupLiters: "51",
       currentLiters: "18",
-      price: "7.13"
+      price: "7.96"
     };
 
     const state = {
       listedPrice: null,
-      observedDiscountPrice: null
+      observedDiscountPrice: null,
+      canCopy: true,
+      gap: 0,
+      confirmResetAllTimer: null
     };
 
     const els = {
@@ -491,7 +503,8 @@
       savingHint: document.querySelector("#savingHint"),
       message: document.querySelector("#message"),
       copyResult: document.querySelector("#copyResult"),
-      resetButton: document.querySelector("#resetButton")
+      resetPriceButton: document.querySelector("#resetPriceButton"),
+      resetAllButton: document.querySelector("#resetAllButton")
     };
 
     function numericValue(input) {
@@ -525,11 +538,14 @@
       const current = numericValue(els.currentLiters);
 
       let warning = "";
-      if (pickup <= 0) warning = "请填写取车时 App 显示的剩余油量。";
-      else if (current < 0) warning = "请填写有效的当前剩余油量。";
-      if (price <= 0) warning = "请填写有效的加油站枪价。";
+      if (pickup <= 0 || pickup > 200) warning = "请填写有效的取车剩余油量（0 ~ 200 L）。";
+      else if (current < 0 || current > 200) warning = "请填写有效的当前剩余油量（0 ~ 200 L）。";
+      if (price <= 0 || price > 50) warning = "请填写有效的加油站枪价（0 ~ 50 元/升）。";
 
       if (warning) {
+        state.canCopy = false;
+        state.gap = 0;
+        els.copyResult.disabled = true;
         els.litersResult.textContent = "--";
         els.costResult.textContent = "--";
         els.savingResult.textContent = "--";
@@ -541,7 +557,10 @@
         return;
       }
 
+      state.canCopy = true;
+      els.copyResult.disabled = false;
       const gap = pickup - current;
+      state.gap = gap;
 
       if (gap <= 0) {
         els.litersResult.textContent = "0 L";
@@ -570,53 +589,112 @@
       els.message.classList.remove("warning");
     }
 
+    function formatShortDate(value) {
+      if (!value) return "未知日期";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return "未知日期";
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(date);
+    }
+
+    function readCachedFuelPrice() {
+      try {
+        const raw = localStorage.getItem("rental-fuel-price-cache");
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function applyFuelData(data, fromCache = false) {
+      const listedPrice = Number(data?.price);
+      const discountPrice = Number(data?.observedDiscountPrice);
+      if (!Number.isFinite(listedPrice) || listedPrice <= 0) return false;
+
+      const savedPrice = Number.parseFloat(localStorage.getItem("rental-yueyang-fuel-price"));
+      state.listedPrice = listedPrice;
+      if (!Number.isFinite(savedPrice) || savedPrice <= 0) {
+        els.fuelPrice.value = listedPrice.toFixed(2);
+      }
+
+      const updated = data.updatedAt ? new Date(data.updatedAt) : null;
+      const stale = data.status === "stale" || !updated || Number.isNaN(updated.getTime()) || Date.now() - updated.getTime() > 48 * 60 * 60 * 1000;
+      const dateText = formatShortDate(data.updatedAt);
+      const cacheLabel = fromCache ? " · 本地缓存" : "";
+      els.priceStatus.classList.toggle("stale-text", stale);
+      els.priceStatus.textContent = stale
+        ? `${data.city || "岳阳"}挂牌价 ¥${listedPrice.toFixed(2)} · 数据已过期（${dateText}）`
+        : `${data.city || "岳阳"}挂牌价 ¥${listedPrice.toFixed(2)} · 更新于 ${dateText}${cacheLabel}`;
+
+      if (typeof data.sourceUrl === "string" && /^https?:\/\//i.test(data.sourceUrl)) {
+        els.sourceLink.href = data.sourceUrl;
+      }
+
+      if (Number.isFinite(discountPrice) && discountPrice > 0) {
+        state.observedDiscountPrice = discountPrice;
+        els.useDiscountPrice.hidden = false;
+        els.useDiscountPrice.textContent = `改用车友实测价 ¥${discountPrice.toFixed(2)}`;
+      }
+      return true;
+    }
+
     function restoreInputs() {
       ["pickupLiters", "currentLiters"].forEach((name) => {
         const saved = localStorage.getItem(`rental-${name}`);
         if (saved !== null) els[name].value = saved;
       });
       const savedPrice = Number.parseFloat(localStorage.getItem("rental-yueyang-fuel-price"));
-      if (Number.isFinite(savedPrice) && savedPrice > 0) els.fuelPrice.value = savedPrice.toFixed(2);
+      if (Number.isFinite(savedPrice) && savedPrice > 0) {
+        els.fuelPrice.value = savedPrice.toFixed(2);
+      } else {
+        const cached = readCachedFuelPrice();
+        if (cached) applyFuelData(cached, true);
+      }
     }
 
     async function loadFuelPrice() {
-      const savedPrice = Number.parseFloat(localStorage.getItem("rental-yueyang-fuel-price"));
       try {
-        const response = await fetch("rental-fuel-price.json", { cache: "no-store" });
+        const options = { cache: "no-store" };
+        if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+          options.signal = AbortSignal.timeout(5000);
+        }
+        const response = await fetch("rental-fuel-price.json", options);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        const listedPrice = Number(data.price);
-        const discountPrice = Number(data.observedDiscountPrice);
-        if (!Number.isFinite(listedPrice) || listedPrice <= 0) throw new Error("油价无效");
-
-        state.listedPrice = listedPrice;
-        if (!Number.isFinite(savedPrice)) els.fuelPrice.value = listedPrice.toFixed(2);
-
-        const updated = data.updatedAt ? new Date(data.updatedAt) : null;
-        const stale = data.status === "stale" || !updated || Number.isNaN(updated.getTime()) || Date.now() - updated.getTime() > 48 * 60 * 60 * 1000;
-        els.priceStatus.textContent = `${data.city || "岳阳"}挂牌价 ¥${listedPrice.toFixed(2)}${stale ? " · 数据可能已过期" : ""}`;
-        if (typeof data.sourceUrl === "string" && /^https?:\/\//i.test(data.sourceUrl)) els.sourceLink.href = data.sourceUrl;
-
-        if (Number.isFinite(discountPrice) && discountPrice > 0) {
-          state.observedDiscountPrice = discountPrice;
-          els.useDiscountPrice.hidden = false;
-          els.useDiscountPrice.textContent = `改用车友实测价 ¥${discountPrice.toFixed(2)}`;
+        if (!applyFuelData(data, false)) throw new Error("油价无效");
+        try {
+          localStorage.setItem("rental-fuel-price-cache", JSON.stringify(data));
+        } catch {
+          // 忽略存储配额限制。
         }
       } catch {
-        els.priceStatus.textContent = "挂牌价读取失败，直接填你的枪价即可";
+        const cached = readCachedFuelPrice();
+        if (!cached || !applyFuelData(cached, true)) {
+          els.priceStatus.classList.remove("stale-text");
+          els.priceStatus.textContent = "挂牌价读取失败，直接填你的枪价即可";
+        }
       }
       render();
     }
 
     ["pickupLiters", "currentLiters"].forEach((name) => {
       els[name].addEventListener("input", () => {
-        localStorage.setItem(`rental-${name}`, els[name].value);
+        const val = Number.parseFloat(els[name].value);
+        if (Number.isFinite(val) && val >= 0 && val <= 200) {
+          localStorage.setItem(`rental-${name}`, els[name].value);
+        }
         render();
       });
     });
 
     els.fuelPrice.addEventListener("input", () => {
-      localStorage.setItem("rental-yueyang-fuel-price", els.fuelPrice.value);
+      const val = Number.parseFloat(els.fuelPrice.value);
+      if (Number.isFinite(val) && val > 0 && val <= 50) {
+        localStorage.setItem("rental-yueyang-fuel-price", els.fuelPrice.value);
+      }
       render();
     });
 
@@ -628,7 +706,10 @@
     });
 
     els.copyResult.addEventListener("click", async () => {
-      const text = `岳阳租车还车补油：取车剩 ${els.pickupLiters.value} L，现在剩 ${els.currentLiters.value} L，需补 ${els.litersResult.textContent}，建议加 ${els.costResult.textContent}（${els.costHint.textContent}）`;
+      if (!state.canCopy) return;
+      const text = state.gap <= 0
+        ? `岳阳租车还车补油：取车剩 ${els.pickupLiters.value} L，现在剩 ${els.currentLiters.value} L，当前油量充足，无需补油。`
+        : `岳阳租车还车补油：取车剩 ${els.pickupLiters.value} L，现在剩 ${els.currentLiters.value} L，需补 ${els.litersResult.textContent}，建议加 ${els.costResult.textContent}（${els.costHint.textContent}）`;
       try {
         await navigator.clipboard.writeText(text);
         els.copyResult.textContent = "已复制";
@@ -639,13 +720,39 @@
       }
     });
 
-    els.resetButton.addEventListener("click", () => {
+    els.resetPriceButton.addEventListener("click", () => {
+      localStorage.removeItem("rental-yueyang-fuel-price");
+      els.fuelPrice.value = Number.isFinite(state.listedPrice) && state.listedPrice > 0
+        ? state.listedPrice.toFixed(2)
+        : defaults.price;
+      render();
+      loadFuelPrice();
+    });
+
+    els.resetAllButton.addEventListener("click", () => {
+      if (!els.resetAllButton.classList.contains("danger-confirm")) {
+        els.resetAllButton.classList.add("danger-confirm");
+        els.resetAllButton.textContent = "确认清空记录？";
+        clearTimeout(state.confirmResetAllTimer);
+        state.confirmResetAllTimer = setTimeout(() => {
+          els.resetAllButton.classList.remove("danger-confirm");
+          els.resetAllButton.textContent = "清空全部记录";
+        }, 2500);
+        return;
+      }
+
+      clearTimeout(state.confirmResetAllTimer);
+      els.resetAllButton.classList.remove("danger-confirm");
+      els.resetAllButton.textContent = "清空全部记录";
       Object.keys(localStorage)
         .filter((key) => key.startsWith("rental-"))
         .forEach((key) => localStorage.removeItem(key));
       els.pickupLiters.value = defaults.pickupLiters;
       els.currentLiters.value = defaults.currentLiters;
-      els.fuelPrice.value = defaults.price;
+      els.fuelPrice.value = Number.isFinite(state.listedPrice) && state.listedPrice > 0
+        ? state.listedPrice.toFixed(2)
+        : defaults.price;
+      render();
       loadFuelPrice();
     });
 
