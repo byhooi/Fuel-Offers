@@ -2,15 +2,15 @@
   "city": "岳阳",
   "province": "湖南",
   "fuel": "92号汽油",
-  "price": 7.96,
+  "price": 8.02,
   "currency": "CNY",
   "unit": "L",
   "source": "小熊油耗岳阳市油价页",
   "sourceUrl": "https://www.xiaoxiongyouhao.com/fprice/cityprice.php?city=%E5%B2%B3%E9%98%B3%E5%B8%82",
-  "updatedAt": "2026-12-10T10:26:15.729Z",
-  "lastAttemptAt": "2026-12-10T10:26:15.729Z",
+  "updatedAt": "2026-12-10T19:54:09.191Z",
+  "lastAttemptAt": "2026-12-10T19:54:09.191Z",
   "status": "ok",
-  "note": "按小熊油耗岳阳市油价页解析，92# 最高价作为保守预算油价。页面日期：2026年12月10日。页面优惠价：7.76 元/升。",
-  "observedDiscountPrice": 7.76,
-  "observedDiscountPerLiter": 0.2
+  "note": "按岳阳附近的 92 号汽油文本解析。",
+  "observedDiscountPrice": null,
+  "observedDiscountPerLiter": null
 }
