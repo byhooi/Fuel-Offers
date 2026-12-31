@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>深圳 95 号汽油优惠计算器</title>
-  <meta name="description" content="自动读取深圳 95 号汽油今日油价，按每升优惠金额换算优惠前后油费。">
+  <meta name="description" content="自动读取深圳 95 号汽油今日油价，按每升优惠或满减券换算油费和每升节省金额。">
   <meta name="theme-color" content="#143b2e">
   <meta property="og:title" content="深圳 95 号汽油优惠计算器">
-  <meta property="og:description" content="自动读取深圳 95 号汽油今日油价，按每升优惠金额换算优惠前后油费。">
+  <meta property="og:description" content="自动读取深圳 95 号汽油今日油价，按每升优惠或满减券换算油费和每升节省金额。">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="zh_CN">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛽</text></svg>">
@@ -316,6 +316,100 @@
       border: 1px solid var(--line);
     }
 
+    .segmented.offer-switch,
+    .coupon-inputs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .coupon-inputs {
+      display: grid;
+      gap: 10px;
+    }
+
+    .coupon-field {
+      display: grid;
+      gap: 9px;
+    }
+
+    .coupon-inputs input {
+      padding-inline: 10px;
+      font-weight: 400;
+      appearance: textfield;
+      -moz-appearance: textfield;
+    }
+
+    .coupon-inputs input::-webkit-inner-spin-button,
+    .coupon-inputs input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .combo {
+      position: relative;
+    }
+
+    .combo-toggle {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      min-height: 54px;
+      border: 0;
+      border-left: 1px solid #e3dacb;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .combo-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      z-index: 20;
+      display: grid;
+      gap: 4px;
+      padding: 6px;
+      border: 1px solid #cbbfaa;
+      border-radius: 8px;
+      background: #fffdf8;
+      box-shadow: 0 12px 24px rgba(62, 48, 24, .16);
+    }
+
+    .combo-menu[hidden] {
+      display: none;
+    }
+
+    .combo-menu button {
+      min-height: 42px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ink);
+      font-size: 18px;
+      cursor: pointer;
+    }
+
+    .combo-menu button:hover,
+    .combo-menu button:focus-visible {
+      background: var(--panel-strong);
+    }
+
+    #thresholdHint {
+      color: var(--green-deep);
+      line-height: 1.5;
+    }
+
+    .price-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+      column-gap: 14px;
+    }
+
+    .field[hidden] {
+      display: none;
+    }
+
     .segmented button {
       min-height: 44px;
       border: 0;
@@ -583,7 +677,7 @@
       <div class="hero">
         <div class="kicker">深圳 95 号汽油</div>
         <h1>油价优惠换算台</h1>
-        <p>读取今日基础油价，设置每升优惠金额后，快速在优惠前油费和实际支付油费之间互相推算。</p>
+        <p>选择每升优惠或满减券，换算油费、加油量，看看每升能省多少。</p>
         <a class="rental-entry" href="rental-fuel.html">
           <span>租车还车补油</span>
           <small>岳阳 92 号 →</small>
@@ -623,11 +717,57 @@
           </div>
 
           <div class="field">
+            <label>优惠方式（不可叠加）</label>
+            <div class="segmented offer-switch" role="group" aria-label="优惠方式">
+              <button type="button" id="perLiterOffer" aria-pressed="true" class="active">每升优惠</button>
+              <button type="button" id="couponOffer" aria-pressed="false">满减券</button>
+            </div>
+          </div>
+
+          <div class="field" id="perLiterFields">
             <label for="discount">每升优惠</label>
             <div class="input-wrap">
-              <input id="discount" type="number" min="0" step="0.01" inputmode="decimal" value="0.40">
+              <input id="discount" type="number" min="0" step="0.01" inputmode="decimal" value="0.30">
               <span class="unit">元/升</span>
             </div>
+          </div>
+
+          <div class="field" id="couponFields" hidden>
+            <div class="coupon-inputs">
+              <div class="coupon-field">
+                <label for="couponThreshold">满（元）</label>
+                <div class="combo">
+                  <span class="input-wrap">
+                    <input id="couponThreshold" type="number" min="0.01" step="0.01" inputmode="decimal" value="200" autocomplete="off">
+                    <button type="button" class="combo-toggle" data-combo="couponThreshold" aria-label="选择门槛" aria-expanded="false" aria-controls="couponThresholdMenu">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                  </span>
+                  <div class="combo-menu" id="couponThresholdMenu" data-target="couponThreshold" role="listbox" hidden>
+                    <button type="button" role="option" data-value="100">100</button>
+                    <button type="button" role="option" data-value="200">200</button>
+                    <button type="button" role="option" data-value="300">300</button>
+                  </div>
+                </div>
+              </div>
+              <div class="coupon-field">
+                <label for="couponReduction">减（元）</label>
+                <div class="combo">
+                  <span class="input-wrap">
+                    <input id="couponReduction" type="number" min="0.01" step="0.01" inputmode="decimal" value="20" autocomplete="off">
+                    <button type="button" class="combo-toggle" data-combo="couponReduction" aria-label="选择减免金额" aria-expanded="false" aria-controls="couponReductionMenu">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                  </span>
+                  <div class="combo-menu" id="couponReductionMenu" data-target="couponReduction" role="listbox" hidden>
+                    <button type="button" role="option" data-value="5">5</button>
+                    <button type="button" role="option" data-value="10">10</button>
+                    <button type="button" role="option" data-value="20">20</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <small id="thresholdHint" aria-live="polite"></small>
           </div>
 
           <div class="field">
@@ -685,9 +825,16 @@
         <div class="panel-header">
           <h2>换算结果</h2>
         </div>
-        <div class="panel-body">
+        <div class="panel-body price-fields">
+          <div class="field" id="effectiveDiscountField" hidden>
+            <label for="effectiveDiscount">本次折合每升优惠</label>
+            <div class="input-wrap" aria-live="polite">
+              <input id="effectiveDiscount" type="text" readonly value="--">
+              <span class="unit">元/升</span>
+            </div>
+          </div>
           <div class="field">
-            <label>优惠后单价</label>
+            <label for="discountedPrice">优惠后单价</label>
             <div class="input-wrap" aria-live="polite">
               <input id="discountedPrice" type="text" readonly value="--">
               <span class="unit">元/升</span>
@@ -704,7 +851,7 @@
           <div class="metric">
             <span>节省金额</span>
             <strong id="savingResult">--</strong>
-            <small>同一升数下的价差</small>
+            <small id="savingHint">同一升数下的价差</small>
           </div>
           <div class="metric" id="tertiaryMetric">
             <span id="tertiaryLabel">约加油量</span>
@@ -741,7 +888,10 @@
     const state = {
       mode: localStorage.getItem("fuel-mode") || "after-to-before",
       activeMode: null,
-      defaultDiscount: 0.4,
+      useCoupon: localStorage.getItem("fuel-offer") === "coupon",
+      openCombo: null,
+      defaultCoupon: { threshold: "200", reduction: "20" },
+      defaultDiscount: 0.3,
       defaultTankCapacity: 57,
       lastLoadedPrice: null,
       defaultInputs: {
@@ -763,6 +913,19 @@
       adjustmentStatus: document.querySelector("#adjustmentStatus"),
       basePrice: document.querySelector("#basePrice"),
       discount: document.querySelector("#discount"),
+      perLiterOffer: document.querySelector("#perLiterOffer"),
+      couponOffer: document.querySelector("#couponOffer"),
+      perLiterFields: document.querySelector("#perLiterFields"),
+      couponFields: document.querySelector("#couponFields"),
+      couponThreshold: document.querySelector("#couponThreshold"),
+      couponReduction: document.querySelector("#couponReduction"),
+      thresholdHint: document.querySelector("#thresholdHint"),
+      couponThresholdMenu: document.querySelector("#couponThresholdMenu"),
+      couponReductionMenu: document.querySelector("#couponReductionMenu"),
+      comboToggles: [...document.querySelectorAll(".combo-toggle")],
+      effectiveDiscountField: document.querySelector("#effectiveDiscountField"),
+      effectiveDiscount: document.querySelector("#effectiveDiscount"),
+      savingHint: document.querySelector("#savingHint"),
       tankCapacity: document.querySelector("#tankCapacity"),
       amount: document.querySelector("#amount"),
       amountUnit: document.querySelector("#amountUnit"),
@@ -911,7 +1074,7 @@
     }
 
     function price(value) {
-      return Number.isFinite(value) ? value.toFixed(2) : "--";
+      return Number.isFinite(value) ? (cents(value) / 100).toFixed(2) : "--";
     }
 
     function liters(value) {
@@ -988,73 +1151,138 @@
       }
     }
 
+    function showOffer(useCoupon) {
+      state.useCoupon = useCoupon;
+      els.perLiterFields.hidden = useCoupon;
+      els.couponFields.hidden = !useCoupon;
+      els.effectiveDiscountField.hidden = !useCoupon;
+      for (const [button, active] of [[els.perLiterOffer, !useCoupon], [els.couponOffer, useCoupon]]) {
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+    }
+
+    function cents(value) {
+      return Math.round((value + Math.abs(value) * Number.EPSILON) * 100);
+    }
+
+    function readCoupon(thresholdText = els.couponThreshold.value, reductionText = els.couponReduction.value) {
+      const amountPattern = /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/;
+      if (!amountPattern.test(thresholdText) || !amountPattern.test(reductionText)) return null;
+      const threshold = cents(Number(thresholdText));
+      const reduction = cents(Number(reductionText));
+      if (!Number.isSafeInteger(threshold) || !Number.isSafeInteger(reduction) || reduction <= 0 || reduction >= threshold) return null;
+      return { threshold, reduction };
+    }
+
+    // 单张券只抵一次。按分判断门槛，反推时优先采用能用券的解。
+    function couponCost(mode, input, basePrice, { threshold, reduction }) {
+      const reverse = mode === "after-to-before";
+      const amount = cents(mode === "liters-to-cost" ? input * basePrice : input);
+      const applied = (reverse ? amount + reduction : amount) >= threshold;
+      const saved = applied ? reduction : 0;
+      const before = reverse ? amount + saved : amount;
+      return {
+        beforeAmount: before / 100,
+        paidAmount: (before - saved) / 100,
+        saving: saved / 100,
+        fuelLiters: mode === "liters-to-cost" ? input : before / 100 / basePrice,
+        ambiguous: reverse && applied && amount < threshold
+      };
+    }
+
+    function showError(status, message) {
+      setStatus(false, status);
+      for (const chip of els.quickChips) {
+        chip.hidden = true;
+        chip.dataset.value = "";
+      }
+      els.discountedPrice.value = "--";
+      els.effectiveDiscount.value = "--";
+      els.primaryResult.textContent = "--";
+      els.savingResult.textContent = "--";
+      els.tertiaryResult.textContent = "--";
+      els.primaryHint.textContent = "";
+      els.savingHint.textContent = "";
+      els.tertiaryHint.textContent = "";
+      els.tankGauge.hidden = true;
+      els.tankInlineHint.hidden = true;
+      els.notice.textContent = message;
+    }
+
     function calculate() {
       const basePrice = numberValue(els.basePrice);
-      const discount = numberValue(els.discount);
+      const discount = state.useCoupon ? 0 : numberValue(els.discount);
+      const coupon = state.useCoupon ? readCoupon() : null;
       const tankCapacity = getValidTankCapacity();
       const inputAmount = numberValue(els.amount);
-      const discounted = basePrice - discount;
+      const reverse = state.mode === "after-to-before";
+      const byLiters = state.mode === "liters-to-cost";
 
-      els.discountedPrice.value = discounted > 0 ? price(discounted) : "--";
       els.tankGaugeCapacityLabel.textContent = `F (${tankCapacity}L)`;
-
-      if (basePrice <= 0 || discounted <= 0) {
-        setStatus(false, "请检查单价");
-        els.primaryResult.textContent = "--";
-        els.savingResult.textContent = "--";
-        els.tertiaryResult.textContent = "--";
-        els.tankGauge.hidden = true;
-        els.tankInlineHint.hidden = true;
-        els.notice.textContent = "挂牌价必须大于 0，且每升优惠不能大于或等于挂牌价。";
-        return;
+      els.thresholdHint.textContent = "";
+      if (basePrice <= 0 || discount < 0 || discount >= basePrice) {
+        return showError("请检查单价", state.useCoupon ? "挂牌价必须大于 0。" : "挂牌价必须大于 0，每升优惠不能为负数且应小于挂牌价。");
       }
-
+      if (state.useCoupon && !coupon) {
+        return showError("请检查满减券", "门槛和减免金额都必须大于 0，最多两位小数，且减免金额应小于门槛。");
+      }
       if (inputAmount < 0) {
-        setStatus(false, "金额无效");
-        els.primaryResult.textContent = "--";
-        els.savingResult.textContent = "--";
-        els.tertiaryResult.textContent = "--";
-        els.tankGauge.hidden = true;
-        els.tankInlineHint.hidden = true;
-        els.notice.textContent = "金额不能为负数。";
-        return;
+        return showError("输入无效", "金额或加油量不能为负数。");
       }
 
-      setStatus(true, "可计算");
+      let beforeAmount, paidAmount, saving, fuelLiters;
+      if (coupon) {
+        // 满箱快捷值已知升数，不能再用实付金额反推，否则可能误选超出油箱的用券解。
+        const fromFullTank = reverse && localStorage.getItem("fuel-full-paid") === els.amount.value;
+        const full = fromFullTank ? couponCost("liters-to-cost", tankCapacity, basePrice, coupon) : null;
+        const cost = full && full.paidAmount === inputAmount
+          ? full
+          : couponCost(state.mode, inputAmount, basePrice, coupon);
+        ({ beforeAmount, paidAmount, saving, fuelLiters } = cost);
+        const bestRate = basePrice * coupon.reduction / coupon.threshold;
+        els.thresholdHint.textContent = `优惠前刚好满 ${money(coupon.threshold / 100)} 时，每升省 ${price(bestRate)} 元。每单限用一张。`;
+        setStatus(true, saving ? "已用券" : "未达门槛");
+        els.savingHint.textContent = saving ? "单张满减券抵扣" : "未达门槛，按挂牌价计算";
+        if (saving) {
+          els.notice.textContent = `按用券计算：优惠前 ${money(beforeAmount)}，减 ${money(saving)}，实付 ${money(paidAmount)}。`;
+          if (cost.ambiguous) {
+            els.notice.textContent += `若未用券，优惠前也是 ${money(paidAmount)}（约 ${liters(paidAmount / basePrice)}）。`;
+          }
+        } else {
+          const gap = (coupon.threshold - cents(beforeAmount)) / 100;
+          els.notice.textContent = `优惠前油费还差 ${money(gap)} 可用券，本次按挂牌价计算。`;
+        }
+      } else {
+        const discounted = basePrice - discount;
+        fuelLiters = byLiters ? inputAmount : inputAmount / (reverse ? discounted : basePrice);
+        // 两笔油费先按分结算，再相减，避免实付与节省各自舍入产生一分钱账差。
+        const beforeCents = cents(fuelLiters * basePrice);
+        const paidCents = cents(fuelLiters * discounted);
+        beforeAmount = beforeCents / 100;
+        paidAmount = paidCents / 100;
+        saving = (beforeCents - paidCents) / 100;
+        setStatus(true, "可计算");
+        els.savingHint.textContent = "同一升数下的价差";
+        els.notice.textContent = `当前按 ${price(basePrice)} 元/升挂牌价、每升优惠 ${price(discount)} 元计算。`;
+      }
 
-      let resultAmount;
-      let fuelLiters;
-      let saving;
-      let beforeAmount;
-
-      if (state.mode === "before-to-after") {
-        fuelLiters = inputAmount / basePrice;
-        resultAmount = fuelLiters * discounted;
-        saving = inputAmount - resultAmount;
-        els.primaryLabel.textContent = "实付油费";
-        els.primaryHint.textContent = `优惠前 ${money(inputAmount)} 可加约 ${liters(fuelLiters)}`;
-        els.tertiaryLabel.textContent = "约加油量";
-        els.tertiaryResult.textContent = liters(fuelLiters);
-        updateTankGauge(fuelLiters, tankCapacity);
-        els.tankInlineHint.hidden = true;
-      } else if (state.mode === "after-to-before") {
-        fuelLiters = inputAmount / discounted;
-        resultAmount = fuelLiters * basePrice;
-        saving = resultAmount - inputAmount;
-        els.primaryLabel.textContent = "优惠前油费";
-        els.primaryHint.textContent = `实付 ${money(inputAmount)} 可加约 ${liters(fuelLiters)}`;
+      // 折合优惠先取到分，展示单价用差额；实付仍以整单结算为准。
+      const discountCents = cents(coupon && fuelLiters > 0 ? saving / fuelLiters : discount);
+      els.effectiveDiscount.value = price(discountCents / 100);
+      els.discountedPrice.value = price((cents(basePrice) - discountCents) / 100);
+      els.primaryLabel.textContent = reverse ? "优惠前油费" : "实付油费";
+      els.primaryResult.textContent = money(reverse ? beforeAmount : paidAmount);
+      els.savingResult.textContent = money(saving);
+      if (!byLiters) {
+        els.primaryHint.textContent = `${reverse ? "实付" : "优惠前"} ${money(inputAmount)} 可加约 ${liters(fuelLiters)}`;
         els.tertiaryLabel.textContent = "约加油量";
         els.tertiaryResult.textContent = liters(fuelLiters);
         updateTankGauge(fuelLiters, tankCapacity);
         els.tankInlineHint.hidden = true;
       } else {
-        fuelLiters = inputAmount;
-        beforeAmount = fuelLiters * basePrice;
-        resultAmount = fuelLiters * discounted;
-        saving = beforeAmount - resultAmount;
         const tank = getTankMetrics(fuelLiters, tankCapacity);
 
-        els.primaryLabel.textContent = "实付油费";
         els.primaryHint.textContent = tank
           ? `加油 ${liters(fuelLiters)}（约占 ${tankCapacity}L 油箱 ${tank.pct.toFixed(1)}%）的优惠后金额`
           : `加油 ${liters(fuelLiters)} 的优惠后金额`;
@@ -1071,13 +1299,10 @@
         }
       }
 
-      els.primaryResult.textContent = money(resultAmount);
-      els.savingResult.textContent = money(Math.max(0, saving));
-      els.notice.textContent = `当前按 ${price(basePrice)} 元/升挂牌价、每升优惠 ${price(discount)} 元计算。`;
-      updateQuickChips(basePrice, discounted, tankCapacity);
+      updateQuickChips(basePrice, discount, coupon, tankCapacity);
     }
 
-    function updateQuickChips(basePrice, discounted, tankCapacity) {
+    function updateQuickChips(basePrice, discount, coupon, tankCapacity) {
       if (!els.quickChips.length) return;
       let presets;
       if (state.mode === "liters-to-cost") {
@@ -1088,25 +1313,39 @@
           { label: `满箱 ${tankCapacity} L`, value: String(tankCapacity) }
         ];
       } else {
-        const unitPrice = state.mode === "after-to-before" ? discounted : basePrice;
-        const fullEstimate = unitPrice > 0 ? Math.round((unitPrice * tankCapacity) / 10) * 10 : 400;
+        const reverse = state.mode === "after-to-before";
+        const fullCost = tankCapacity * (reverse ? basePrice - discount : basePrice);
+        let fullEstimate = Math.round(fullCost / 10) * 10;
+        if (coupon) {
+          const full = couponCost("liters-to-cost", tankCapacity, basePrice, coupon);
+          fullEstimate = reverse ? full.paidAmount : full.beforeAmount;
+        }
         presets = [
           { label: "200 元", value: "200" },
           { label: "300 元", value: "300" },
           { label: "400 元", value: "400" },
-          { label: `满箱约 ${fullEstimate} 元`, value: String(fullEstimate) }
+          { label: `满箱约 ${fullEstimate} 元`, value: String(fullEstimate), fullTank: true }
         ];
       }
 
       els.quickChips.forEach((chip, index) => {
         const preset = presets[index];
         if (!preset) return;
+        chip.hidden = false;
+        chip.dataset.fullTank = String(Boolean(preset.fullTank));
         chip.textContent = preset.label;
         chip.dataset.value = preset.value;
       });
     }
 
     function restoreLocalInputs() {
+      showOffer(state.useCoupon);
+      const threshold = localStorage.getItem("fuel-coupon-threshold");
+      const reduction = localStorage.getItem("fuel-coupon-reduction");
+      if (readCoupon(threshold, reduction)) {
+        els.couponThreshold.value = threshold;
+        els.couponReduction.value = reduction;
+      }
       const savedDiscount = Number.parseFloat(localStorage.getItem("fuel-discount"));
       const savedBasePrice = Number.parseFloat(localStorage.getItem("fuel-base-price"));
       const savedTankCapacity = Number.parseFloat(localStorage.getItem("fuel-tank-capacity"));
@@ -1222,6 +1461,69 @@
       }).format(date);
     }
 
+    for (const [button, useCoupon] of [[els.perLiterOffer, false], [els.couponOffer, true]]) {
+      button.addEventListener("click", () => {
+        localStorage.setItem("fuel-offer", useCoupon ? "coupon" : "per-liter");
+        showOffer(useCoupon);
+        calculate();
+      });
+    }
+    function saveCoupon() {
+      if (!readCoupon()) return;
+      localStorage.setItem("fuel-coupon-threshold", els.couponThreshold.value);
+      localStorage.setItem("fuel-coupon-reduction", els.couponReduction.value);
+    }
+
+    function setComboOpen(openId) {
+      state.openCombo = openId;
+      for (const [toggle, menu] of [[els.comboToggles[0], els.couponThresholdMenu], [els.comboToggles[1], els.couponReductionMenu]]) {
+        if (!toggle || !menu) continue;
+        const open = toggle.dataset.combo === openId;
+        menu.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+      }
+    }
+
+    function applyCouponValue(id, value) {
+      els[id].value = value;
+      setComboOpen(null);
+      saveCoupon();
+      calculate();
+    }
+
+    els.comboToggles.forEach((toggle) => {
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const id = toggle.dataset.combo;
+        setComboOpen(state.openCombo === id ? null : id);
+      });
+    });
+    for (const menu of [els.couponThresholdMenu, els.couponReductionMenu]) {
+      menu.addEventListener("click", (event) => {
+        const option = event.target.closest?.("[data-value]");
+        if (option) applyCouponValue(menu.dataset.target, option.dataset.value);
+      });
+    }
+    function closeComboOutside(event) {
+      if (!state.openCombo) return;
+      const toggle = event.target.closest?.(".combo-toggle");
+      const menu = event.target.closest?.(".combo-menu");
+      if (toggle?.dataset.combo !== state.openCombo && menu?.dataset.target !== state.openCombo) {
+        setComboOpen(null);
+      }
+    }
+    document.addEventListener?.("click", closeComboOutside);
+    document.addEventListener?.("focusin", closeComboOutside);
+    document.addEventListener?.("keydown", (event) => {
+      if (event.key === "Escape") setComboOpen(null);
+    });
+    for (const field of [els.couponThreshold, els.couponReduction]) {
+      field.addEventListener("input", () => {
+        setComboOpen(null);
+        saveCoupon();
+        calculate();
+      });
+    }
     els.modeButtons.forEach((button) => {
       button.addEventListener("click", () => setMode(button.dataset.mode));
     });
@@ -1232,6 +1534,14 @@
     });
     els.resetDefaults.addEventListener("click", () => {
       // 清除本地记忆，让挂牌价、优惠与油箱容积重新跟随默认值。
+      localStorage.removeItem("fuel-offer");
+      localStorage.removeItem("fuel-coupon-threshold");
+      localStorage.removeItem("fuel-coupon-reduction");
+      localStorage.removeItem("fuel-full-paid");
+      setComboOpen(null);
+      els.couponThreshold.value = state.defaultCoupon.threshold;
+      els.couponReduction.value = state.defaultCoupon.reduction;
+      showOffer(false);
       localStorage.removeItem("fuel-discount");
       localStorage.removeItem("fuel-tank-capacity");
       localStorage.removeItem("fuel-base-price");
@@ -1248,6 +1558,10 @@
         const value = chip.dataset.value;
         if (!value) return;
         els.amount.value = value;
+        if (state.mode === "after-to-before") {
+          if (state.useCoupon && chip.dataset.fullTank === "true") localStorage.setItem("fuel-full-paid", value);
+          else localStorage.removeItem("fuel-full-paid");
+        }
         localStorage.setItem(`fuel-input-${state.mode}`, value);
         calculate();
       });
@@ -1276,6 +1590,7 @@
       calculate();
     });
     els.amount.addEventListener("input", () => {
+      if (state.mode === "after-to-before") localStorage.removeItem("fuel-full-paid");
       const val = Number.parseFloat(els.amount.value);
       if (Number.isFinite(val) && val >= 0) {
         localStorage.setItem(`fuel-input-${state.mode}`, els.amount.value);

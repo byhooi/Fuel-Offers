@@ -85,7 +85,7 @@ async function runHtmlPage(html, script, responses, options = {}) {
     document: {
       hidden: false,
       querySelector: (selector) => elements.get(selector),
-      querySelectorAll: () => modes,
+      querySelectorAll: (selector) => (selector === "[data-mode]" ? modes : []),
       createElement: (tagName) => ({ ...makeElement(), tagName })
     },
     localStorage,
@@ -154,7 +154,7 @@ test("首页断网时优先使用本地缓存油价，且快捷按钮与校验�
     nextAdjustmentAt: "2026-12-11T00:00:00+08:00"
   };
   const page = await runHtmlPage(indexHtml, indexScript, {
-    "config.json": { defaultDiscountPerLiter: 0.4, defaultTankCapacity: 57 }
+    "config.json": { defaultDiscountPerLiter: 0.3, defaultTankCapacity: 57 }
   }, {
     failFetch: "fuel-price.json",
     storage: { "fuel-price-cache": JSON.stringify(cachedData) }

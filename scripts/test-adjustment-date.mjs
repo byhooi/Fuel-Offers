@@ -62,7 +62,7 @@ async function createPage(options = {}) {
   });
   const storage = new Map(Object.entries(options.storage ?? {}));
   const responses = {
-    "config.json": { defaultDiscountPerLiter: 0.4, defaultTankCapacity: 57 },
+    "config.json": { defaultDiscountPerLiter: 0.3, defaultTankCapacity: 57 },
     "fuel-price.json": options.data === undefined ? fixture : options.data
   };
   const context = vm.createContext({
@@ -77,7 +77,7 @@ async function createPage(options = {}) {
     document: {
       hidden: false,
       querySelector: (selector) => elements.get(selector),
-      querySelectorAll: () => modes,
+      querySelectorAll: (selector) => (selector === "[data-mode]" ? modes : []),
       createElement: (tagName) => ({ ...makeElement(), tagName })
     },
     localStorage: {
@@ -187,7 +187,7 @@ test("旧数据、备用来源及无效日期隐藏调价时间，不影响油�
     const page = await createPage({ data: { ...fixture, nextAdjustmentAt } });
     assert.equal(page.element("priceAdjustment").hidden, true);
     assert.equal(page.element("todayPrice").textContent, "9.35");
-    assert.equal(page.element("primaryResult").textContent, "¥313.41");
+    assert.equal(page.element("primaryResult").textContent, "¥309.94");
   }
 });
 
@@ -246,19 +246,129 @@ test("实测价格只作参考，不生成应用按钮或覆盖已有优惠", as
   assert.doesNotMatch(html, /apply-observed|应用实测优惠/);
 });
 
+test("满减券按优惠前油费达标，单次抵扣且不叠加每升优惠", async () => {
+  const page = await createPage({ data: { ...fixture, price: 8.30 } });
+  const { element } = page;
+  element("couponOffer").listeners.click();
+  page.run('setMode("before-to-after")');
+  element("amount").value = "200";
+  element("amount").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥180.00");
+  assert.equal(element("effectiveDiscount").value, "0.83");
+  assert.equal(element("discountedPrice").value, "7.47");
+  element("amount").value = "199.99";
+  element("amount").listeners.input();
+  assert.equal(element("savingResult").textContent, "¥0.00");
+  assert.match(element("notice").textContent, /还差 ¥0.01/);
+  page.run('setMode("liters-to-cost")');
+  element("amount").value = "80";
+  element("amount").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥644.00");
+  assert.equal(element("effectiveDiscount").value, "0.25");
+  element("perLiterOffer").listeners.click();
+  assert.equal(element("primaryResult").textContent, "¥640.00");
+});
+
+test("满减券支持手动输入任意数值，也能用下拉快捷选项", async () => {
+  const page = await createPage({ data: { ...fixture, price: 8.30 } });
+  const { element } = page;
+  element("couponOffer").listeners.click();
+  page.run('setMode("before-to-after")');
+  element("amount").value = "250";
+  element("amount").listeners.input();
+  element("couponThreshold").value = "250";
+  element("couponReduction").value = "12.5";
+  element("couponThreshold").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥237.50");
+  assert.equal(element("effectiveDiscount").value, "0.42");
+  assert.equal(page.run('localStorage.getItem("fuel-coupon-threshold")'), "250");
+  assert.equal(page.run('localStorage.getItem("fuel-coupon-reduction")'), "12.5");
+  page.run('applyCouponValue("couponThreshold", "100")');
+  assert.equal(element("couponThreshold").value, "100");
+  assert.equal(element("primaryResult").textContent, "¥237.50");
+  page.run('applyCouponValue("couponReduction", "5")');
+  assert.equal(element("primaryResult").textContent, "¥245.00");
+  assert.equal(page.run('localStorage.getItem("fuel-coupon-threshold")'), "100");
+  element("couponReduction").value = "150";
+  element("couponReduction").listeners.input();
+  assert.equal(element("primaryResult").textContent, "--");
+});
+
+test("满箱按实际容量判断门槛，手动输入同一实付金额仍优先按用券反推", async () => {
+  const { element } = await createPage({
+    data: { ...fixture, price: 8.30 },
+    storage: { "fuel-tank-capacity": "35", "fuel-offer": "coupon", "fuel-coupon-threshold": "300", "fuel-coupon-reduction": "20" }
+  });
+  element("quickChip3").listeners.click();
+  assert.equal(element("primaryResult").textContent, "¥290.50");
+  assert.equal(element("savingResult").textContent, "¥0.00");
+  assert.equal(element("tertiaryResult").textContent, "35.00 L");
+  element("amount").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥310.50");
+  assert.match(element("notice").textContent, /若未用券/);
+  element("couponThreshold").value = "200";
+  element("couponThreshold").listeners.input();
+  element("quickChip3").listeners.click();
+  assert.equal(element("savingResult").textContent, "¥20.00");
+  assert.equal(element("tertiaryResult").textContent, "35.00 L");
+});
+
+test("金额和折合单价按分对齐，实付不受展示单价舍入影响", async () => {
+  const { element, run } = await createPage({ data: { ...fixture, price: 8.00 } });
+  run('setMode("before-to-after")');
+  element("amount").value = "202.80";
+  element("amount").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥195.20");
+  assert.equal(element("savingResult").textContent, "¥7.60");
+  element("basePrice").value = "8.30";
+  element("amount").value = "400";
+  element("couponOffer").listeners.click();
+  assert.equal(element("effectiveDiscount").value, "0.42");
+  assert.equal(element("discountedPrice").value, "7.88");
+  assert.equal(element("primaryResult").textContent, "¥380.00");
+});
+
+test("满减券精度错误时不保存、不沿用旧方向的快捷金额", async () => {
+  const { element, run } = await createPage({ storage: { "fuel-offer": "coupon", "fuel-coupon-threshold": "10" } });
+  assert.equal(element("couponThreshold").value, "200");
+  element("couponThreshold").value = "200.004";
+  element("couponThreshold").listeners.input();
+  assert.equal(element("primaryResult").textContent, "--");
+  assert.notEqual(run('localStorage.getItem("fuel-coupon-threshold")'), "200.004");
+  run('setMode("liters-to-cost")');
+  assert.equal(element("quickChip0").hidden, true);
+  element("quickChip0").listeners.click();
+  assert.equal(element("amount").value, "30");
+  element("couponThreshold").value = "250.50";
+  element("couponThreshold").listeners.input();
+  assert.equal(element("quickChip0").hidden, false);
+  assert.equal(element("quickChip0").textContent, "20 L");
+});
+
+test("满减券反推实付临界值，提示未用券的另一种可能", async () => {
+  const page = await createPage({ storage: { "fuel-offer": "coupon", "fuel-input-after-to-before": "180" } });
+  const { element } = page;
+  assert.equal(element("primaryResult").textContent, "¥200.00");
+  assert.match(element("notice").textContent, /若未用券/);
+  element("amount").value = "179.99";
+  element("amount").listeners.input();
+  assert.equal(element("primaryResult").textContent, "¥179.99");
+  assert.equal(element("effectiveDiscount").value, "0.00");
+});
+
 test("回归三种换算、恢复默认优惠与异常油价", async () => {
   const page = await createPage();
   page.run('setMode("before-to-after")');
-  assert.equal(page.element("primaryResult").textContent, "¥287.17");
+  assert.equal(page.element("primaryResult").textContent, "¥290.37");
   page.run('setMode("after-to-before")');
-  assert.equal(page.element("primaryResult").textContent, "¥313.41");
+  assert.equal(page.element("primaryResult").textContent, "¥309.94");
   page.run('setMode("liters-to-cost")');
-  assert.equal(page.element("primaryResult").textContent, "¥268.50");
+  assert.equal(page.element("primaryResult").textContent, "¥271.50");
   assert.equal(page.element("tertiaryResult").textContent, "¥280.50");
   page.element("discount").value = "0.80";
   page.element("discount").listeners.input();
   page.element("resetDefaults").listeners.click();
-  assert.equal(page.element("discount").value, "0.40");
+  assert.equal(page.element("discount").value, "0.30");
   assert.equal(page.run('localStorage.getItem("fuel-discount")'), null);
   page.element("basePrice").value = "0";
   page.element("basePrice").listeners.input();
